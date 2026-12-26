@@ -8,6 +8,7 @@ import '../../core/api/delfan_exceptions.dart';
 import '../../core/api/models/media_details.dart';
 import '../../core/api/models/media_item.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/l10n/bidi_text.dart';
 import '../../core/l10n/catalog_labels.dart';
 import '../../core/player/details_tags.dart';
 import '../../core/player/download_handoff.dart';
@@ -34,6 +35,11 @@ class DetailsScreen extends StatelessWidget {
 
     final links = controller.currentDetailsLinks;
     final selectedLink = controller.currentSelectedLink;
+    final backdrop = controller.getBackdropFor(
+      details.videoId,
+      title: details.title,
+    );
+    final hasHdBackdrop = backdrop != null && backdrop.hasBackdrop;
     final subtitles = controller.currentAvailableSubtitles;
     final clampedSeasonIdx = details.seasons.isEmpty
         ? 0
@@ -245,52 +251,49 @@ class DetailsScreen extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: Stack(
             children: [
-              if (details.thumbnailUrl.trim().isNotEmpty)
+              if (hasHdBackdrop)
+                Positioned.fill(
+                  child: Image.network(
+                    backdrop.backdropUrl,
+                    key: ValueKey('details_hd_backdrop_${details.videoId}'),
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.2),
+                    cacheWidth: 1400,
+                    errorBuilder: (_, _, _) =>
+                        details.thumbnailUrl.trim().isNotEmpty
+                        ? RepaintBoundary(
+                            child: ImageFiltered(
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: 24,
+                                sigmaY: 24,
+                              ),
+                              child: Image.network(
+                                details.thumbnailUrl,
+                                fit: BoxFit.cover,
+                                cacheWidth: 640,
+                                color: const Color(0x8AFFFFFF),
+                                colorBlendMode: BlendMode.modulate,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                )
+              else if (details.thumbnailUrl.trim().isNotEmpty)
                 Positioned.fill(
                   child: RepaintBoundary(
                     child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                      imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                       child: Image.network(
                         details.thumbnailUrl,
                         fit: BoxFit.cover,
                         cacheWidth: 640,
-                        color: const Color(0x9EFFFFFF),
+                        color: const Color(0x8AFFFFFF),
                         colorBlendMode: BlendMode.modulate,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
-                    ),
-                  ),
-                ),
-              if (details.thumbnailUrl.trim().isNotEmpty && !isCompact)
-                PositionedDirectional(
-                  top: 0,
-                  bottom: 0,
-                  end: 0,
-                  width: 420,
-                  child: ShaderMask(
-                    shaderCallback: (rect) => LinearGradient(
-                      begin: AlignmentDirectional.centerStart.resolve(
-                        Directionality.of(context),
-                      ),
-                      end: AlignmentDirectional.centerEnd.resolve(
-                        Directionality.of(context),
-                      ),
-                      stops: const [0.0, 0.42, 1.0],
-                      colors: const [
-                        Color(0x00FFFFFF),
-                        Color(0x99FFFFFF),
-                        Color(0xFFFFFFFF),
-                      ],
-                    ).createShader(rect),
-                    blendMode: BlendMode.dstIn,
-                    child: Image.network(
-                      details.thumbnailUrl,
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, -0.22),
-                      cacheWidth: 800,
-                      color: const Color(0x8AFFFFFF),
-                      colorBlendMode: BlendMode.modulate,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   ),
                 ),
@@ -1150,28 +1153,6 @@ class _BiDiTextBlock extends StatelessWidget {
   final String text;
   final TextStyle style;
 
-  static final RegExp _strongRtlRegex = RegExp(
-    r'[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]',
-  );
-  static final RegExp _strongLtrRegex = RegExp(r'[A-Za-z\u00C0-\u024F]');
-
-  TextDirection _detectLineDirection(String line, TextDirection fallback) {
-    final rtlMatch = _strongRtlRegex.firstMatch(line);
-    final ltrMatch = _strongLtrRegex.firstMatch(line);
-    if (rtlMatch == null && ltrMatch == null) {
-      return fallback;
-    }
-    if (rtlMatch == null) {
-      return TextDirection.ltr;
-    }
-    if (ltrMatch == null) {
-      return TextDirection.rtl;
-    }
-    return rtlMatch.start < ltrMatch.start
-        ? TextDirection.rtl
-        : TextDirection.ltr;
-  }
-
   @override
   Widget build(BuildContext context) {
     final fallback = Directionality.of(context);
@@ -1209,7 +1190,7 @@ class _BiDiTextBlock extends StatelessWidget {
       children.add(
         Text(
           line,
-          textDirection: _detectLineDirection(line, fallback),
+          textDirection: detectStrongTextDirection(line, fallback),
           textAlign: TextAlign.start,
           style: style,
         ),

@@ -515,10 +515,10 @@ class _AppShellState extends State<AppShell> {
                 end: Alignment.bottomCenter,
                 stops: const [0.0, 0.65, 1.0],
                 colors: [
-                  isHomeHeroVisible
+                  overlayTopBar
                       ? const Color(0xBA07090E)
                       : const Color(0xEB07090E),
-                  isHomeHeroVisible
+                  overlayTopBar
                       ? const Color(0x4707090E)
                       : const Color(0xCC07090E),
                   const Color(0x0007090E),

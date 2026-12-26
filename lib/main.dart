@@ -8,8 +8,10 @@ import 'app.dart';
 import 'core/api/content_exclusion_service.dart';
 import 'core/api/delfan_client.dart';
 import 'core/api/delfan_exceptions.dart';
+import 'core/artwork/backdrop_resolver.dart';
 import 'core/player/external_player_launcher.dart';
 import 'core/player/stream_url_resolver.dart';
+import 'core/storage/backdrop_cache_store.dart';
 import 'core/storage/config_store.dart';
 import 'core/storage/content_exclusion_store.dart';
 import 'core/storage/history_store.dart';
@@ -52,6 +54,12 @@ Future<void> main() async {
   final exclusionStore = FileContentExclusionStore(
     filePath: paths.excludedIdsPath,
   );
+  final backdropCacheStore = FileBackdropCacheStore(
+    filePath: paths.artworkCachePath,
+  );
+  final backdropResolver = CinemetaBackdropResolver(
+    cacheStore: backdropCacheStore,
+  );
   final apiClient = DelfanClient(configStore: configStore);
   final exclusionService = ApiContentExclusionService(
     api: apiClient,
@@ -71,6 +79,7 @@ Future<void> main() async {
     historyStore: historyStore,
     libraryStore: libraryStore,
     contentExclusionService: exclusionService,
+    backdropResolver: backdropResolver,
     externalPlayer: externalPlayer,
     updateChecker: updateChecker,
     appUpdater: appUpdater,

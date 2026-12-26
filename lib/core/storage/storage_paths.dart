@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'backdrop_cache_store.dart';
 import 'config_store.dart';
 import 'content_exclusion_store.dart';
 import 'history_store.dart';
@@ -14,6 +15,7 @@ Future<
     String historyPath,
     String libraryPath,
     String excludedIdsPath,
+    String artworkCachePath,
   })
 >
 resolveStoragePaths({
@@ -32,6 +34,7 @@ resolveStoragePaths({
       historyPath: p.join(dir.path, 'history.json'),
       libraryPath: p.join(dir.path, 'library.json'),
       excludedIdsPath: p.join(dir.path, 'excluded_ids.json'),
+      artworkCachePath: p.join(dir.path, 'artwork_cache.json'),
     );
   }
   return (
@@ -39,6 +42,7 @@ resolveStoragePaths({
     historyPath: defaultHistoryFilePath(),
     libraryPath: defaultLibraryFilePath(),
     excludedIdsPath: defaultExcludedIdsFilePath(),
+    artworkCachePath: defaultArtworkCacheFilePath(),
   );
 }
 

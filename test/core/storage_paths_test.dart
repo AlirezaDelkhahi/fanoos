@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:delfan_linux/core/storage/backdrop_cache_store.dart';
 import 'package:delfan_linux/core/storage/config_store.dart';
 import 'package:delfan_linux/core/storage/content_exclusion_store.dart';
 import 'package:delfan_linux/core/storage/history_store.dart';
@@ -26,6 +27,7 @@ void main() {
       expect(paths.historyPath, defaultHistoryFilePath());
       expect(paths.libraryPath, defaultLibraryFilePath());
       expect(paths.excludedIdsPath, defaultExcludedIdsFilePath());
+      expect(paths.artworkCachePath, defaultArtworkCacheFilePath());
       expect(
         paths.configPath,
         endsWith(p.join('.config', 'delfan-linux', 'config.json')),
@@ -41,6 +43,10 @@ void main() {
       expect(
         paths.excludedIdsPath,
         endsWith(p.join('.config', 'delfan-linux', 'excluded_ids.json')),
+      );
+      expect(
+        paths.artworkCachePath,
+        endsWith(p.join('.config', 'delfan-linux', 'artwork_cache.json')),
       );
     });
 
@@ -61,6 +67,7 @@ void main() {
       expect(paths.historyPath, p.join(tmpDir.path, 'history.json'));
       expect(paths.libraryPath, p.join(tmpDir.path, 'library.json'));
       expect(paths.excludedIdsPath, p.join(tmpDir.path, 'excluded_ids.json'));
+      expect(paths.artworkCachePath, p.join(tmpDir.path, 'artwork_cache.json'));
 
       final configStore = FileConfigStore(filePath: paths.configPath);
       final loadedConfig = configStore.load();
@@ -112,6 +119,7 @@ void main() {
       expect(winPaths.historyPath, p.join(tmpDir.path, 'history.json'));
       expect(winPaths.libraryPath, p.join(tmpDir.path, 'library.json'));
       expect(winPaths.excludedIdsPath, p.join(tmpDir.path, 'excluded_ids.json'));
+      expect(winPaths.artworkCachePath, p.join(tmpDir.path, 'artwork_cache.json'));
 
       var providerCalled = false;
       final linuxPaths = await resolveStoragePaths(
@@ -126,6 +134,7 @@ void main() {
       expect(linuxPaths.historyPath, defaultHistoryFilePath());
       expect(linuxPaths.libraryPath, defaultLibraryFilePath());
       expect(linuxPaths.excludedIdsPath, defaultExcludedIdsFilePath());
+      expect(linuxPaths.artworkCachePath, defaultArtworkCacheFilePath());
     });
   });
 }

@@ -15,6 +15,8 @@ import '../../core/api/models/media_item.dart';
 import '../../core/api/models/search_query.dart';
 import '../../core/api/models/vitrin_data.dart';
 import '../../core/api/protocol.dart';
+import '../../core/artwork/backdrop_metadata.dart';
+import '../../core/artwork/backdrop_resolver.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/player/details_tags.dart';
 import '../../core/player/download_handoff.dart';
@@ -92,6 +94,7 @@ class AppStateController extends ChangeNotifier {
     required ExternalPlayerInterface externalPlayer,
     LibraryStoreInterface? libraryStore,
     ContentExclusionServiceInterface? contentExclusionService,
+    BackdropResolverInterface? backdropResolver,
     UpdateCheckerInterface? updateChecker,
     AppUpdaterInterface? appUpdater,
     ExternalUrlLauncherInterface? externalUrlLauncher,
@@ -107,6 +110,7 @@ class AppStateController extends ChangeNotifier {
        _libraryStore = libraryStore ?? InMemoryLibraryStore(),
        _contentExclusion =
            contentExclusionService ?? const NoopContentExclusionService(),
+       _backdropResolver = backdropResolver ?? const NoopBackdropResolver(),
        _externalPlayer = externalPlayer,
        _updateChecker = updateChecker ?? const NoopUpdateChecker(),
        _appUpdater = appUpdater ?? const NoopAppUpdater(),
@@ -132,6 +136,7 @@ class AppStateController extends ChangeNotifier {
   final HistoryStoreInterface _historyStore;
   final LibraryStoreInterface _libraryStore;
   final ContentExclusionServiceInterface _contentExclusion;
+  final BackdropResolverInterface _backdropResolver;
   final ExternalPlayerInterface _externalPlayer;
   final UpdateCheckerInterface _updateChecker;
   final AppUpdaterInterface _appUpdater;
@@ -139,6 +144,29 @@ class AppStateController extends ChangeNotifier {
   final StreamUrlResolver _streamUrlResolver;
   final String _configFilePath;
   final Set<String> _dismissedEpisodeAlertIds = <String>{};
+  final Map<String, BackdropMetadata> _backdropsById =
+      <String, BackdropMetadata>{};
+  final Set<String> _backdropRequestedKeys = <String>{};
+  final List<
+    ({
+      String videoId,
+      String title,
+      String year,
+      bool? isMovie,
+      String dedupeKey,
+    })
+  > _backdropQueue =
+      <
+        ({
+          String videoId,
+          String title,
+          String year,
+          bool? isMovie,
+          String dedupeKey,
+        })
+      >[];
+  int _activeBackdropJobs = 0;
+  static const int _maxConcurrentBackdropJobs = 3;
 
   static Future<String> _identityStreamUrlResolver(String url) async => url;
   final DelfanBackupService _backupService = const DelfanBackupService();
@@ -782,9 +810,11 @@ class AppStateController extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _backdropQueue.clear();
     _updateCancelToken?.cancel();
     _updateCancelToken = null;
     _api.close();
+    _backdropResolver.close();
     _externalPlayer.close();
     _updateChecker.close();
     _appUpdater.close();
@@ -975,6 +1005,7 @@ class AppStateController extends ChangeNotifier {
       if (_config.excludeAsianAndAnime) {
         unawaited(_warmUpExclusionsAndBackfillHome(epoch: epoch));
       }
+      _prefetchContinueWatchingBackdrops();
     } on Object catch (err) {
       if (epoch == _sessionEpoch && !_isDisposed) {
         _handleError(err);
@@ -1138,6 +1169,166 @@ class AppStateController extends ChangeNotifier {
     _indexMediaItems(vitrin.newMovies);
     _indexMediaItems(vitrin.newSeries);
     _indexMediaItems(vitrin.nostalgy);
+    _prefetchHomeAndContinueWatchingBackdrops(vitrin);
+  }
+
+  BackdropMetadata? getBackdropFor(String videoId, {String? title}) {
+    final cleanId = videoId.trim();
+    if (cleanId.isEmpty) return null;
+    final mem = _backdropsById[cleanId];
+    if (mem != null) {
+      if (title != null && title.trim().isNotEmpty) {
+        final normalized = CinemetaBackdropResolver.normalizeTitle(title);
+        if (CinemetaBackdropResolver.isEligibleEnglishTitle(normalized) &&
+            mem.queryTitle != normalized) {
+          return _backdropResolver.getCached(cleanId, title: title);
+        }
+      }
+      return mem;
+    }
+    return _backdropResolver.getCached(cleanId, title: title);
+  }
+
+  bool _sameBackdrop(BackdropMetadata? a, BackdropMetadata b) {
+    if (a == null) return false;
+    if (a.backdropUrl != b.backdropUrl ||
+        a.description != b.description ||
+        a.imdbId != b.imdbId ||
+        a.genres.length != b.genres.length) {
+      return false;
+    }
+    for (var i = 0; i < a.genres.length; i++) {
+      if (a.genres[i] != b.genres[i]) return false;
+    }
+    return true;
+  }
+
+  void _prefetchHomeAndContinueWatchingBackdrops(VitrinData vitrin) {
+    final source = this.vitrin ?? vitrin;
+    final targets =
+        <({String videoId, String title, String year, bool? isMovie})>[];
+    final heroPool = <MediaItem>[
+      ...source.vige,
+      ...source.newMovies,
+      ...source.updatedSerie,
+      ...source.newSeries,
+      ...source.nostalgy,
+    ];
+    final seenHeroIds = <String>{};
+    for (final item in heroPool) {
+      final cleanId = item.videoId.trim();
+      if (cleanId.isEmpty || !seenHeroIds.add(cleanId)) continue;
+      targets.add((
+        videoId: cleanId,
+        title: item.title,
+        year: item.year,
+        isMovie: item.isMovie,
+      ));
+      if (seenHeroIds.length >= 5) break;
+    }
+    _appendContinueWatchingBackdropTargets(targets);
+    _prefetchBackdrops(targets);
+  }
+
+  void _prefetchContinueWatchingBackdrops() {
+    final targets =
+        <({String videoId, String title, String year, bool? isMovie})>[];
+    _appendContinueWatchingBackdropTargets(targets);
+    _prefetchBackdrops(targets);
+  }
+
+  void _appendContinueWatchingBackdropTargets(
+    List<({String videoId, String title, String year, bool? isMovie})> targets,
+  ) {
+    final limit = _continueWatching.length < 10 ? _continueWatching.length : 10;
+    for (var i = 0; i < limit; i++) {
+      final entry = _continueWatching[i];
+      final cleanId = entry.mediaId.trim();
+      if (cleanId.isEmpty) continue;
+      targets.add((
+        videoId: cleanId,
+        title: resolveDisplayTitle(cleanId, entry.title),
+        year: '',
+        isMovie: entry.isMovie,
+      ));
+    }
+  }
+
+  void _prefetchBackdrops(
+    List<({String videoId, String title, String year, bool? isMovie})> targets,
+  ) {
+    if (_isDisposed || targets.isEmpty) return;
+    var cachedUpdated = false;
+    for (final target in targets) {
+      final cleanId = target.videoId.trim();
+      final cleanTitle = target.title.trim();
+      if (cleanId.isEmpty || cleanTitle.isEmpty) continue;
+      final normalized = CinemetaBackdropResolver.normalizeTitle(cleanTitle);
+      final cached = _backdropResolver.getCached(cleanId, title: cleanTitle);
+      if (cached != null &&
+          cached.queryTitle == normalized &&
+          !_sameBackdrop(_backdropsById[cleanId], cached)) {
+        _backdropsById[cleanId] = cached;
+        cachedUpdated = true;
+      }
+      final dedupeKey =
+          '$cleanId|${cleanTitle.toLowerCase()}|${target.year.trim()}|${target.isMovie}';
+      if (!_backdropRequestedKeys.add(dedupeKey)) continue;
+      _backdropQueue.add((
+        videoId: cleanId,
+        title: cleanTitle,
+        year: target.year,
+        isMovie: target.isMovie,
+        dedupeKey: dedupeKey,
+      ));
+    }
+    if (cachedUpdated && !_isDisposed) {
+      notifyListeners();
+    }
+    _drainBackdropQueue();
+  }
+
+  void _drainBackdropQueue() {
+    while (!_isDisposed &&
+        _activeBackdropJobs < _maxConcurrentBackdropJobs &&
+        _backdropQueue.isNotEmpty) {
+      final job = _backdropQueue.removeAt(0);
+      _activeBackdropJobs++;
+      unawaited(_runBackdropLookup(job));
+    }
+  }
+
+  Future<void> _runBackdropLookup(
+    ({
+      String videoId,
+      String title,
+      String year,
+      bool? isMovie,
+      String dedupeKey,
+    }) job,
+  ) async {
+    try {
+      final outcome = await _backdropResolver.resolve(
+        videoId: job.videoId,
+        title: job.title,
+        year: job.year,
+        isMovie: job.isMovie,
+      );
+      if (outcome.isTransientFailure) {
+        _backdropRequestedKeys.remove(job.dedupeKey);
+      }
+      if (_isDisposed || outcome.metadata == null) return;
+      final meta = outcome.metadata!;
+      if (!_sameBackdrop(_backdropsById[job.videoId], meta)) {
+        _backdropsById[job.videoId] = meta;
+        notifyListeners();
+      }
+    } on Object {
+      _backdropRequestedKeys.remove(job.dedupeKey);
+    } finally {
+      _activeBackdropJobs--;
+      _drainBackdropQueue();
+    }
   }
 
   String resolveDisplayTitle(String videoId, String fallbackTitle) {
@@ -1181,6 +1372,8 @@ class AppStateController extends ChangeNotifier {
     final wasPlaying = _activePlayback != null;
 
     _knownTitlesById.clear();
+    _backdropRequestedKeys.clear();
+    _backdropQueue.clear();
     _moviesReqId++;
     _seriesReqId++;
     _searchReqId++;
@@ -2300,6 +2493,16 @@ class AppStateController extends ChangeNotifier {
     _activeDetails = details.copyWith(isFavorite: effectiveFavorite);
     if (cleanId.isNotEmpty && details.title.trim().isNotEmpty) {
       _knownTitlesById[cleanId] = details.title.trim();
+      _prefetchBackdrops(<
+        ({String videoId, String title, String year, bool? isMovie})
+      >[
+        (
+          videoId: cleanId,
+          title: details.title,
+          year: details.year,
+          isMovie: details.isMovie,
+        ),
+      ]);
     }
     _indexMediaItems(details.relatedMovies);
     if (details.isFavorite && !_locallyUnlikedIds.contains(cleanId)) {
@@ -2738,6 +2941,8 @@ class AppStateController extends ChangeNotifier {
       _isLoadingFavorites = false;
       _pendingDetailsVideoId = null;
       _knownTitlesById.clear();
+      _backdropRequestedKeys.clear();
+      _backdropQueue.clear();
       _rawMovies = const [];
       _moviePage = 1;
       _movieIsEnd = false;
@@ -2817,6 +3022,8 @@ class AppStateController extends ChangeNotifier {
     _isLoadingCategory = false;
     _pendingDetailsVideoId = null;
     _knownTitlesById.clear();
+    _backdropRequestedKeys.clear();
+    _backdropQueue.clear();
 
     _rawMovies = const [];
     _moviePage = 1;
@@ -2873,6 +3080,8 @@ class AppStateController extends ChangeNotifier {
         return;
       }
       _knownTitlesById.clear();
+      _backdropRequestedKeys.clear();
+      _backdropQueue.clear();
       _moviesReqId++;
       _seriesReqId++;
       _searchReqId++;
