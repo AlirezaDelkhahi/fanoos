@@ -8,6 +8,12 @@ import 'delfan_theme.dart';
 /// the desktop floating-top-pill shell.
 const double kCompactShellBreakpoint = 760.0;
 
+/// Floating overlay top bar height on desktop (`>= kCompactShellBreakpoint`).
+const double kDesktopTopBarHeight = 72.0;
+
+/// Floating overlay top bar height on compact phones/tablets.
+const double kCompactTopBarHeight = 56.0;
+
 /// Extra scroll clearance above the floating glass bottom nav pill
 /// (60px pill + 10px bottom margin + 14px breathing room).
 const double kFloatingBottomNavClearance = 84.0;

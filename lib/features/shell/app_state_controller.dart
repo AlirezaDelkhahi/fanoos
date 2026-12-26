@@ -588,6 +588,66 @@ class AppStateController extends ChangeNotifier {
     await playWithDefaultPlayer(linkOverride: next.link);
   }
 
+  Future<void> quickPlayFromHome(String videoId) async {
+    final cleanId = videoId.trim();
+    if (cleanId.isEmpty || _isDisposed) return;
+
+    final loaded = await openDetails(cleanId);
+    if (!loaded || _isDisposed) return;
+    final details = _activeDetails;
+    if (details == null || details.videoId.trim() != cleanId) {
+      return;
+    }
+
+    MediaLink? link;
+    if (!details.isMovie) {
+      final next = findNextUnwatchedEpisode(details);
+      if (next != null) {
+        _selectedSeasonIndex = next.seasonIndex;
+        _selectedLinkId = next.link.id;
+        link = next.link;
+        notifyListeners();
+      } else {
+        link = currentSelectedLink;
+      }
+    } else {
+      link = currentSelectedLink;
+    }
+
+    if (link == null) {
+      _statusMessage = strings.tr(
+        'No playable link available. Choose another option below.',
+        'لینک قابل پخشی یافت نشد. گزینه دیگری را از پایین انتخاب کنید.',
+      );
+      notifyListeners();
+      return;
+    }
+
+    final preferredMode =
+        (_config.defaultPlayer == 'vlc' && _supportsVlcPlayer) ? 'vcp' : 'mpp';
+    final effectiveMode = effectivePlayMode(link, preferredMode);
+    final flag = getPlayFlag(link, effectiveMode);
+
+    if (flag.startsWith('F')) {
+      _statusMessage = strings.tr(
+        'This link is currently disabled. Choose another quality below.',
+        'این لینک در حال حاضر غیرفعال است. کیفیت دیگری را انتخاب کنید.',
+      );
+      notifyListeners();
+      return;
+    }
+    if ((flag == 'TTT' || flag == 'TTF') && !(session?.isVip ?? false)) {
+      _statusMessage = strings.tr(
+        'VIP subscription required for this link. Pick a free quality below.',
+        'این لینک نیاز به اشتراک ویژه دارد. یک لینک رایگان انتخاب کنید.',
+      );
+      notifyListeners();
+      return;
+    }
+
+    await playWithDefaultPlayer(linkOverride: link);
+  }
+
   Future<ResolvedDownloadInfo> resolveDirectDownloadLink(MediaLink link) async {
     final d = _activeDetails;
     if (d == null) {
@@ -2191,7 +2251,8 @@ class AppStateController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> openDetails(String videoId, {String? preferredLinkId}) async {
+  Future<bool> openDetails(String videoId, {String? preferredLinkId}) async {
+    if (_isDisposed) return false;
     final reqId = ++_detailsReqId;
     _pendingDetailsVideoId = videoId;
     _isLoadingDetails = true;
@@ -2199,23 +2260,26 @@ class AppStateController extends ChangeNotifier {
     _activePlayback = null;
     notifyListeners();
 
+    var succeeded = false;
     try {
       final details = await _api.getDetails(videoId);
-      if (reqId != _detailsReqId) return;
+      if (reqId != _detailsReqId || _isDisposed) return false;
       _pendingDetailsVideoId = null;
       setActiveDetails(details, preferredLinkId: preferredLinkId);
+      succeeded = true;
     } on Object catch (err) {
-      if (reqId == _detailsReqId) {
+      if (reqId == _detailsReqId && !_isDisposed) {
         _pendingDetailsVideoId = null;
         _handleError(err);
       }
     } finally {
-      if (reqId == _detailsReqId) {
+      if (reqId == _detailsReqId && !_isDisposed) {
         _pendingDetailsVideoId = null;
         _isLoadingDetails = false;
         notifyListeners();
       }
     }
+    return succeeded;
   }
 
   void setActiveDetails(

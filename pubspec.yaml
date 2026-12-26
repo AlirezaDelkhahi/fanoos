@@ -1,7 +1,7 @@
 name: delfan_linux
 description: "Fanoos — Obsidian Glass streaming client powered by Flutter and media_kit (libmpv)."
 publish_to: 'none'
-version: 1.2.0+12
+version: 1.2.1+13
 
 environment:
   sdk: ^3.10.4

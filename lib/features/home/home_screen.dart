@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/api/models/filter_options.dart';
 import '../../core/api/models/media_item.dart';
 import '../../core/api/models/search_query.dart';
 import '../../core/l10n/catalog_labels.dart';
@@ -55,150 +56,180 @@ class HomeScreen extends StatelessWidget {
       );
     }
 
-    final heroCandidates = <MediaItem>[
+    final heroPool = <MediaItem>[
       ...vitrin.vige,
       ...vitrin.newMovies,
       ...vitrin.updatedSerie,
     ];
-    final heroItem = heroCandidates.isNotEmpty ? heroCandidates.first : null;
-    final isCompact = MediaQuery.sizeOf(context).width < 600;
-    final sectionGap = isCompact ? 14.0 : 24.0;
+    final seenHeroIds = <String>{};
+    final heroItems = <MediaItem>[];
+    for (final item in heroPool) {
+      final id = item.videoId.trim();
+      if (id.isEmpty) continue;
+      if (seenHeroIds.add(id)) {
+        heroItems.add(item);
+        if (heroItems.length >= 5) break;
+      }
+    }
+
+    final size = MediaQuery.sizeOf(context);
+    final isCompact = size.width < 600;
+    final isCompactShell = size.width < kCompactShellBreakpoint;
+    final hasAnyBanner =
+        (controller.hasVisibleUpdateBanner &&
+            controller.latestReleaseInfo != null) ||
+        controller.isVpnBlocked ||
+        controller.errorMessage != null ||
+        controller.statusMessage != null;
+    final hPad = isCompact ? 16.0 : 28.0;
+    final sectionGap = isCompact ? 14.0 : 26.0;
+
+    Widget padded(Widget child) => Padding(
+      padding: EdgeInsets.symmetric(horizontal: hPad),
+      child: child,
+    );
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        isCompact ? 16 : 24,
-        isCompact ? 10 : 14,
-        isCompact ? 16 : 24,
-        (isCompact ? 12 : 28) + floatingBottomNavPadding(context),
+      padding: EdgeInsets.only(
+        bottom: (isCompact ? 16 : 32) + floatingBottomNavPadding(context),
       ),
       children: [
-        if (heroItem != null) ...[
+        if (heroItems.isNotEmpty) ...[
           _HeroBanner(
-            item: heroItem,
-            homeMsg: vitrin.homeMsg,
+            items: heroItems,
             isCompact: isCompact,
-            onViewDetails: () => controller.openDetails(heroItem.videoId),
+            isCompactShell: isCompactShell,
+            overlayActive: !hasAnyBanner,
+            viewportHeight: size.height,
+            onPlay: (item) => controller.quickPlayFromHome(item.videoId),
+            onViewDetails: (item) => controller.openDetails(item.videoId),
             onSurpriseMe: controller.surpriseMeFromHome,
+            isSavedFor: (item) => controller.isSaved(item.videoId),
+            onToggleSaved: controller.toggleSavedFor,
+          ),
+          SizedBox(height: isCompact ? 12 : 16),
+        ],
+        if (controller.watchlistUpdatedSeries.isNotEmpty) ...[
+          padded(
+            _NewEpisodesShelf(
+              key: const ValueKey('home_new_episodes_shelf'),
+              title: strings.newEpisodesInLibrary,
+              badgeLabel: strings.newEpisodeBadge,
+              dismissTooltip: strings.dismissLabel,
+              items: controller.watchlistUpdatedSeries,
+              isCompact: isCompact,
+              onOpenDetails: controller.openDetails,
+              onDismiss: controller.dismissEpisodeAlert,
+            ),
+          ),
+          SizedBox(height: sectionGap),
+        ],
+        if (controller.continueWatching.isNotEmpty) ...[
+          padded(
+            _ContinueWatchingShelf(
+              title: strings.continueWatching,
+              entries: controller.continueWatching,
+              isCompact: isCompact,
+              onResume: (entry) => controller.openDetails(
+                entry.mediaId,
+                preferredLinkId: entry.linkId,
+              ),
+              onRemove: controller.removeContinueWatching,
+            ),
+          ),
+          SizedBox(height: sectionGap),
+        ],
+        if (vitrin.vige.isNotEmpty) ...[
+          padded(
+            _MediaCarouselSection(
+              title: strings.featuredSection,
+              items: vitrin.vige,
+              isCompact: isCompact,
+              seeAllKey: 'home_see_all_${HomeCategoryKind.featured.name}',
+              onSeeAll: () =>
+                  controller.openHomeCategory(HomeCategoryKind.featured),
+            ),
           ),
           SizedBox(height: sectionGap),
         ],
         if (vitrin.genres.isNotEmpty) ...[
-          SizedBox(
-            height: 38,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: vitrin.genres.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final g = vitrin.genres[index];
-                final filterId =
-                    g.id.trim().isNotEmpty ? g.id.trim() : g.name.trim();
-                return ActionChip(
-                  key: ValueKey('home_genre_chip_$filterId'),
-                  label: Text(
-                    localizeGenreName(g.name, isPersian: controller.isPersian),
-                  ),
-                  onPressed: () {
-                    controller.updateSearchQuery(SearchQuery(genre: filterId));
-                    controller.selectSection(AppSection.search);
-                    controller.runSearch(reset: true);
-                  },
-                );
+          padded(
+            _GenreExplorerRail(
+              title: strings.exploreGenres,
+              genres: vitrin.genres,
+              isPersian: controller.isPersian,
+              onSelectGenre: (filterId) {
+                controller.updateSearchQuery(SearchQuery(genre: filterId));
+                controller.selectSection(AppSection.search);
+                controller.runSearch(reset: true);
               },
             ),
           ),
           SizedBox(height: sectionGap),
         ],
-        if (controller.watchlistUpdatedSeries.isNotEmpty) ...[
-          _NewEpisodesShelf(
-            key: const ValueKey('home_new_episodes_shelf'),
-            title: strings.newEpisodesInLibrary,
-            badgeLabel: strings.newEpisodeBadge,
-            dismissTooltip: strings.dismissLabel,
-            items: controller.watchlistUpdatedSeries,
-            isCompact: isCompact,
-            onOpenDetails: controller.openDetails,
-            onDismiss: controller.dismissEpisodeAlert,
-          ),
-          SizedBox(height: sectionGap),
-        ],
-        if (controller.continueWatching.isNotEmpty) ...[
-          _ContinueWatchingShelf(
-            title: strings.continueWatching,
-            entries: controller.continueWatching,
-            isCompact: isCompact,
-            onResume: (entry) => controller.openDetails(
-              entry.mediaId,
-              preferredLinkId: entry.linkId,
-            ),
-            onRemove: controller.removeContinueWatching,
-          ),
-          SizedBox(height: sectionGap),
-        ],
-        if (vitrin.vige.isNotEmpty) ...[
-          _MediaCarouselSection(
-            title: strings.featuredSection,
-            items: vitrin.vige,
-            isCompact: isCompact,
-            seeAllKey: 'home_see_all_${HomeCategoryKind.featured.name}',
-            onSeeAll: () =>
-                controller.openHomeCategory(HomeCategoryKind.featured),
-          ),
-          SizedBox(height: sectionGap),
-        ],
         if (vitrin.updatedSerie.isNotEmpty) ...[
-          _MediaCarouselSection(
-            title: strings.updatedSeriesSection,
-            items: vitrin.updatedSerie,
-            isCompact: isCompact,
-            seeAllKey: 'home_see_all_${HomeCategoryKind.updatedSeries.name}',
-            onSeeAll: () =>
-                controller.openHomeCategory(HomeCategoryKind.updatedSeries),
+          padded(
+            _MediaCarouselSection(
+              title: strings.updatedSeriesSection,
+              items: vitrin.updatedSerie,
+              isCompact: isCompact,
+              seeAllKey: 'home_see_all_${HomeCategoryKind.updatedSeries.name}',
+              onSeeAll: () =>
+                  controller.openHomeCategory(HomeCategoryKind.updatedSeries),
+            ),
           ),
           SizedBox(height: sectionGap),
         ],
         if (vitrin.newMovies.isNotEmpty) ...[
-          _MediaCarouselSection(
-            title: strings.newMoviesSection,
-            items: vitrin.newMovies,
-            isCompact: isCompact,
-            seeAllKey: 'home_see_all_${HomeCategoryKind.newMovies.name}',
-            onSeeAll: () =>
-                controller.openHomeCategory(HomeCategoryKind.newMovies),
+          padded(
+            _MediaCarouselSection(
+              title: strings.newMoviesSection,
+              items: vitrin.newMovies,
+              isCompact: isCompact,
+              seeAllKey: 'home_see_all_${HomeCategoryKind.newMovies.name}',
+              onSeeAll: () =>
+                  controller.openHomeCategory(HomeCategoryKind.newMovies),
+            ),
           ),
           SizedBox(height: sectionGap),
         ],
         if (vitrin.newSeries.isNotEmpty) ...[
-          _MediaCarouselSection(
-            title: strings.newSeriesSection,
-            items: vitrin.newSeries,
-            isCompact: isCompact,
-            seeAllKey: 'home_see_all_${HomeCategoryKind.newSeries.name}',
-            onSeeAll: () =>
-                controller.openHomeCategory(HomeCategoryKind.newSeries),
+          padded(
+            _MediaCarouselSection(
+              title: strings.newSeriesSection,
+              items: vitrin.newSeries,
+              isCompact: isCompact,
+              seeAllKey: 'home_see_all_${HomeCategoryKind.newSeries.name}',
+              onSeeAll: () =>
+                  controller.openHomeCategory(HomeCategoryKind.newSeries),
+            ),
           ),
           SizedBox(height: sectionGap),
         ],
         if (vitrin.nostalgy.isNotEmpty) ...[
-          _MediaCarouselSection(
-            title: strings.nostalgySection,
-            items: vitrin.nostalgy,
-            isCompact: isCompact,
-            seeAllKey: 'home_see_all_${HomeCategoryKind.nostalgia.name}',
-            onSeeAll: () =>
-                controller.openHomeCategory(HomeCategoryKind.nostalgia),
+          padded(
+            _MediaCarouselSection(
+              title: strings.nostalgySection,
+              items: vitrin.nostalgy,
+              isCompact: isCompact,
+              seeAllKey: 'home_see_all_${HomeCategoryKind.nostalgia.name}',
+              onSeeAll: () =>
+                  controller.openHomeCategory(HomeCategoryKind.nostalgia),
+            ),
           ),
           SizedBox(height: sectionGap),
         ],
         if (vitrin.collections.isNotEmpty) ...[
-          _CollectionsSection(
-            title: strings.collectionsSection,
-            collections: vitrin.collections,
-            isCompact: isCompact,
-            onTapCollection: controller.openCollection,
-            seeAllKey: 'home_see_all_${HomeCategoryKind.collections.name}',
-            onSeeAll: () =>
-                controller.openHomeCategory(HomeCategoryKind.collections),
+          padded(
+            _CollectionsSection(
+              title: strings.collectionsSection,
+              collections: vitrin.collections,
+              isCompact: isCompact,
+              onTapCollection: controller.openCollection,
+              seeAllKey: 'home_see_all_${HomeCategoryKind.collections.name}',
+              onSeeAll: () =>
+                  controller.openHomeCategory(HomeCategoryKind.collections),
+            ),
           ),
           SizedBox(height: sectionGap),
         ],
@@ -207,239 +238,561 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class _HeroBanner extends StatelessWidget {
+class _HeroBanner extends StatefulWidget {
   const _HeroBanner({
-    required this.item,
-    required this.homeMsg,
+    required this.items,
     required this.isCompact,
+    required this.isCompactShell,
+    required this.overlayActive,
+    required this.viewportHeight,
+    required this.onPlay,
     required this.onViewDetails,
     required this.onSurpriseMe,
+    required this.isSavedFor,
+    required this.onToggleSaved,
   });
 
-  final MediaItem item;
-  final String homeMsg;
+  final List<MediaItem> items;
   final bool isCompact;
-  final VoidCallback onViewDetails;
+  final bool isCompactShell;
+  final bool overlayActive;
+  final double viewportHeight;
+  final void Function(MediaItem item) onPlay;
+  final void Function(MediaItem item) onViewDetails;
   final VoidCallback onSurpriseMe;
+  final bool Function(MediaItem item) isSavedFor;
+  final void Function(MediaItem item) onToggleSaved;
+
+  @override
+  State<_HeroBanner> createState() => _HeroBannerState();
+}
+
+class _HeroBannerState extends State<_HeroBanner> {
+  int _activeIndex = 0;
+
+  @override
+  void didUpdateWidget(covariant _HeroBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_activeIndex >= widget.items.length) {
+      _activeIndex = 0;
+    }
+  }
+
+  void _selectIndex(int index) {
+    if (widget.items.length <= 1) return;
+    final wrapped =
+        ((index % widget.items.length) + widget.items.length) %
+        widget.items.length;
+    if (wrapped != _activeIndex) {
+      setState(() => _activeIndex = wrapped);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final strings = context.read<AppStateController>().strings;
-    final posterWidth = isCompact ? 88.0 : 152.0;
-    final posterHeight = isCompact ? 130.0 : 224.0;
-    final radius = isCompact ? 20.0 : 24.0;
+    final isCompact = widget.isCompact;
+    final items = widget.items;
+    final safeIdx = _activeIndex.clamp(0, items.length - 1);
+    final item = items[safeIdx];
+    final isSaved = widget.isSavedFor(item);
+    final baseHeight = isCompact
+        ? 304.0
+        : (widget.viewportHeight >= 860 ? 460.0 : 395.0);
+    final topInset = widget.overlayActive ? MediaQuery.paddingOf(context).top : 0.0;
+    final topBarOffset = widget.overlayActive
+        ? (widget.isCompactShell ? 46.0 : kDesktopTopBarHeight)
+        : 12.0;
+    final heroHeight =
+        baseHeight + (widget.overlayActive ? topInset : -topBarOffset.clamp(0.0, 44.0));
+    final hasArtwork = item.thumbnailUrl.trim().isNotEmpty;
+    final dir = Directionality.of(context);
+    final isRtl = dir == TextDirection.rtl;
+    final typeLabel = item.isMovie == null
+        ? ''
+        : (item.isMovie! ? strings.movieLabel : strings.seriesLabel);
 
-    return Container(
-      constraints: BoxConstraints(minHeight: isCompact ? 168 : 300),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: DelfanColors.glassBorder),
-        color: const Color(0xFF0C1019),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x55000000),
-            blurRadius: 28,
-            offset: Offset(0, 14),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
+    return SizedBox(
+      height: heroHeight,
+      width: double.infinity,
       child: Stack(
+        fit: StackFit.expand,
         children: [
-          if (item.thumbnailUrl.trim().isNotEmpty)
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                  child: Image.network(
-                    item.thumbnailUrl,
-                    fit: BoxFit.cover,
-                    cacheWidth: 640,
-                    color: const Color(0x85FFFFFF),
-                    colorBlendMode: BlendMode.modulate,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-            ),
-          const Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: AlignmentDirectional.centerStart,
-                  end: AlignmentDirectional.centerEnd,
-                  colors: [
-                    Color(0xEB07090E),
-                    Color(0xA607090E),
-                    Color(0x5507090E),
+          // Dual-layer animated cinema backdrop (soft color wash + crisp focal stage)
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 420),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: LayoutBuilder(
+              key: ValueKey('hero_bg_${item.videoId}_$safeIdx'),
+              builder: (context, constraints) {
+                final focalWidth = constraints.maxWidth * 0.66;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const ColoredBox(color: DelfanColors.canvas),
+                    if (hasArtwork) ...[
+                      // Ambient color-rich atmospheric wash
+                      Positioned.fill(
+                        child: RepaintBoundary(
+                          child: ImageFiltered(
+                            imageFilter: ImageFilter.blur(
+                              sigmaX: 16,
+                              sigmaY: 16,
+                            ),
+                            child: Image.network(
+                              item.thumbnailUrl,
+                              fit: BoxFit.cover,
+                              alignment: const Alignment(0, -0.2),
+                              cacheWidth: 640,
+                              color: const Color(0xBDFFFFFF),
+                              colorBlendMode: BlendMode.modulate,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
+                      // Crisp focal artwork dissolving seamlessly into obsidian canvas
+                      if (isCompact)
+                        Positioned.fill(
+                          child: RepaintBoundary(
+                            child: ShaderMask(
+                              blendMode: BlendMode.dstIn,
+                              shaderCallback: (rect) => const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: [0.0, 0.55, 1.0],
+                                colors: [
+                                  Color(0xD9FFFFFF),
+                                  Color(0xFFFFFFFF),
+                                  Color(0x00FFFFFF),
+                                ],
+                              ).createShader(rect),
+                              child: Image.network(
+                                item.thumbnailUrl,
+                                fit: BoxFit.cover,
+                                alignment: const Alignment(0, -0.24),
+                                cacheWidth: 900,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        PositionedDirectional(
+                          top: 0,
+                          bottom: 0,
+                          end: 0,
+                          width: focalWidth,
+                          child: RepaintBoundary(
+                            child: ShaderMask(
+                              blendMode: BlendMode.dstIn,
+                              shaderCallback: (rect) => LinearGradient(
+                                begin: AlignmentDirectional.centerStart.resolve(
+                                  dir,
+                                ),
+                                end: AlignmentDirectional.centerEnd.resolve(
+                                  dir,
+                                ),
+                                stops: const [0.0, 0.34, 0.78, 1.0],
+                                colors: const [
+                                  Color(0x00FFFFFF),
+                                  Color(0xB3FFFFFF),
+                                  Color(0xFFFFFFFF),
+                                  Color(0xE6FFFFFF),
+                                ],
+                              ).createShader(rect),
+                              child: Image.network(
+                                item.thumbnailUrl,
+                                fit: BoxFit.cover,
+                                alignment: const Alignment(0, -0.22),
+                                cacheWidth: 1080,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
-          const Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x3307090E),
-                    Color(0x1007090E),
-                    Color(0xD907090E),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.all(isCompact ? 14 : 28),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: DelfanColors.accentAmber.withValues(
-                            alpha: 0.16,
-                          ),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: DelfanColors.accentAmber.withValues(
-                              alpha: 0.4,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          strings.featuredSection,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: DelfanColors.accentAmber,
-                          ),
-                        ),
-                      ),
-                      SizedBox(height: isCompact ? 6 : 14),
-                      Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: isCompact ? 20 : 34,
-                          height: 1.15,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
-                          color: DelfanColors.textPrimary,
-                        ),
-                      ),
-                      SizedBox(height: isCompact ? 4 : 8),
-                      Text(
-                        [
-                          if (item.year.isNotEmpty) item.year,
-                          if (item.imdb.isNotEmpty) 'IMDb ${item.imdb}',
-                          if (homeMsg.isNotEmpty) homeMsg,
-                        ].join('  •  '),
-                        maxLines: isCompact ? 2 : 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: isCompact ? 11.5 : 13.5,
-                          color: DelfanColors.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: isCompact ? 10 : 20),
-                      Wrap(
-                        spacing: isCompact ? 8 : 10,
-                        runSpacing: isCompact ? 6 : 8,
-                        children: [
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: DelfanColors.canvas,
-                              minimumSize: Size(0, isCompact ? 36 : 44),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isCompact ? 14 : 20,
-                                vertical: isCompact ? 6 : 12,
-                              ),
-                              shape: const StadiumBorder(),
-                            ),
-                            onPressed: onViewDetails,
-                            icon: const Icon(Icons.info_outline_rounded, size: 17),
-                            label: Text(
-                              strings.viewDetails,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            key: const ValueKey('home_surprise_btn'),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: const Color(0x14FFFFFF),
-                              foregroundColor: DelfanColors.textPrimary,
-                              side: const BorderSide(
-                                color: Color(0x2EFFFFFF),
-                              ),
-                              minimumSize: Size(0, isCompact ? 36 : 44),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isCompact ? 12 : 18,
-                                vertical: isCompact ? 6 : 12,
-                              ),
-                              shape: const StadiumBorder(),
-                            ),
-                            onPressed: onSurpriseMe,
-                            icon: const Icon(
-                              Icons.casino_outlined,
-                              size: 17,
-                              color: DelfanColors.accentAmber,
-                            ),
-                            label: Text(strings.pickForMe),
-                          ),
-                        ],
-                      ),
+          // Subtle warm Fanoos ambient glow behind title area
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: AlignmentDirectional(-0.62, 0.45).resolve(dir),
+                    radius: 0.75,
+                    colors: const [
+                      Color(0x1FF59E0B),
+                      Color(0x0007090E),
                     ],
                   ),
                 ),
-                if (item.thumbnailUrl.trim().isNotEmpty) ...[
-                  SizedBox(width: isCompact ? 12 : 28),
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0x30FFFFFF)),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x70000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 12),
+              ),
+            ),
+          ),
+          // Start-side readability scrim
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: AlignmentDirectional.centerStart,
+                    end: AlignmentDirectional.centerEnd,
+                    stops: [0.0, 0.44, 0.78, 1.0],
+                    colors: [
+                      Color(0xF007090E),
+                      Color(0xBA07090E),
+                      Color(0x3307090E),
+                      Color(0x1207090E),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Top floating-bar scrim + bottom seamless melt into obsidian canvas
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.24, 0.62, 0.88, 1.0],
+                    colors: [
+                      Color(0x8807090E),
+                      Color(0x0007090E),
+                      Color(0x1407090E),
+                      Color(0xC907090E),
+                      Color(0xFF07090E),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Foreground Hero Content anchored at bottom-start
+          PositionedDirectional(
+            start: isCompact ? 16 : 28,
+            end: isCompact ? 16 : 28,
+            bottom: isCompact ? 14 : 26,
+            top: topInset + topBarOffset,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Metadata row (NO server promo URLs)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (item.imdb.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xCC0D111C),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: DelfanColors.accentAmber.withValues(
+                                      alpha: 0.55,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 13,
+                                      color: DelfanColors.accentAmber,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      'IMDb ${item.imdb}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: DelfanColors.accentAmber,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (item.year.isNotEmpty)
+                              Text(
+                                item.year,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFD6DEE9),
+                                ),
+                              ),
+                            if (typeLabel.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x1FFFFFFF),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: const Color(0x2EFFFFFF),
+                                  ),
+                                ),
+                                child: Text(
+                                  typeLabel,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        SizedBox(height: isCompact ? 6 : 12),
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: isCompact ? 22 : 44,
+                            height: 1.08,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: isCompact ? -0.3 : -0.8,
+                            color: DelfanColors.textPrimary,
+                            shadows: const [
+                              Shadow(
+                                color: Color(0xAA000000),
+                                blurRadius: 20,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(height: isCompact ? 8 : 18),
+                        Wrap(
+                          spacing: isCompact ? 6 : 10,
+                          runSpacing: isCompact ? 6 : 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              key: const ValueKey('home_hero_play_btn'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: DelfanColors.canvas,
+                                minimumSize: Size(0, isCompact ? 34 : 42),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: isCompact ? 13 : 22,
+                                  vertical: isCompact ? 5 : 10,
+                                ),
+                                shape: const StadiumBorder(),
+                              ),
+                              onPressed: () => widget.onPlay(item),
+                              icon: Icon(
+                                Icons.play_arrow_rounded,
+                                size: isCompact ? 18 : 20,
+                              ),
+                              label: Text(
+                                strings.playLabel,
+                                style: TextStyle(
+                                  fontSize: isCompact ? 12.5 : 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            ObsidianGlassPill(
+                              key: const ValueKey('home_hero_details_btn'),
+                              blurSigma: 18,
+                              color: const Color(0x7A111827),
+                              borderColor: const Color(0x33FFFFFF),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isCompact ? 10 : 18,
+                                vertical: isCompact ? 7 : 10,
+                              ),
+                              onTap: () => widget.onViewDetails(item),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: isCompact ? 15 : 16,
+                                    color: DelfanColors.textPrimary,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    strings.viewDetails,
+                                    style: TextStyle(
+                                      fontSize: isCompact ? 12 : 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: DelfanColors.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Tooltip(
+                              message: strings.pickForMe,
+                              child: ObsidianGlassPill(
+                                key: const ValueKey('home_surprise_btn'),
+                                blurSigma: 18,
+                                color: const Color(0x66111827),
+                                borderColor: const Color(0x2BFFFFFF),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: isCompact ? 8 : 16,
+                                  vertical: isCompact ? 7 : 10,
+                                ),
+                                onTap: widget.onSurpriseMe,
+                                child: isCompact
+                                    ? const Icon(
+                                        Icons.casino_outlined,
+                                        size: 16,
+                                        color: DelfanColors.accentAmber,
+                                      )
+                                    : Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.casino_outlined,
+                                            size: 16,
+                                            color: DelfanColors.accentAmber,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            strings.pickForMe,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: DelfanColors.textPrimary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              ),
+                            ),
+                            Tooltip(
+                              message: isSaved
+                                  ? strings.inLibrary
+                                  : strings.addToLibrary,
+                              child: ObsidianGlassPill(
+                                key: const ValueKey('home_hero_save_btn'),
+                                blurSigma: 18,
+                                color: const Color(0x7A111827),
+                                borderColor: isSaved
+                                    ? DelfanColors.accentAmber.withValues(
+                                        alpha: 0.65,
+                                      )
+                                    : const Color(0x2EFFFFFF),
+                                padding: EdgeInsets.all(isCompact ? 7 : 10),
+                                onTap: () => widget.onToggleSaved(item),
+                                child: Icon(
+                                  isSaved
+                                      ? Icons.bookmark_rounded
+                                      : Icons.bookmark_border_rounded,
+                                  size: isCompact ? 16 : 19,
+                                  color: isSaved
+                                      ? DelfanColors.accentAmber
+                                      : DelfanColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.network(
-                      item.thumbnailUrl,
-                      width: posterWidth,
-                      height: posterHeight,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        width: posterWidth,
-                        height: posterHeight,
-                        color: DelfanColors.card,
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.movie_filter_rounded,
-                          color: DelfanColors.textMuted,
-                          size: 36,
+                  ),
+                ),
+                // Spotlight indicator capsules + desktop logical prev/next arrows
+                if (items.length > 1) ...[
+                  const SizedBox(width: 12),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isCompact) ...[
+                        _CarouselArrowButton(
+                          tooltip: strings.tr('Previous', 'قبلی'),
+                          icon: isRtl
+                              ? Icons.chevron_right_rounded
+                              : Icons.chevron_left_rounded,
+                          onTap: () => _selectIndex(safeIdx - 1),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      ObsidianGlassPill(
+                        blurSigma: 16,
+                        color: const Color(0x800D111C),
+                        borderColor: const Color(0x24FFFFFF),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < items.length; i++)
+                              Material(
+                                type: MaterialType.transparency,
+                                child: InkWell(
+                                  key: ValueKey('hero_slide_$i'),
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () => _selectIndex(i),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 3,
+                                      vertical: 7,
+                                    ),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 220,
+                                      ),
+                                      width: i == safeIdx ? 20 : 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        color: i == safeIdx
+                                            ? Colors.white
+                                            : const Color(0x5EFFFFFF),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                    ),
+                      if (!isCompact) ...[
+                        const SizedBox(width: 8),
+                        _CarouselArrowButton(
+                          tooltip: strings.tr('Next', 'بعدی'),
+                          icon: isRtl
+                              ? Icons.chevron_left_rounded
+                              : Icons.chevron_right_rounded,
+                          onTap: () => _selectIndex(safeIdx + 1),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ],
@@ -447,6 +800,73 @@ class _HeroBanner extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _GenreExplorerRail extends StatelessWidget {
+  const _GenreExplorerRail({
+    required this.title,
+    required this.genres,
+    required this.isPersian,
+    required this.onSelectGenre,
+  });
+
+  final String title;
+  final List<GenreOption> genres;
+  final bool isPersian;
+  final void Function(String filterId) onSelectGenre;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: DelfanColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: genres.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final g = genres[index];
+              final id = g.id.trim();
+              final name = g.name.trim();
+              final filterId = id.isNotEmpty ? id : name;
+              return Center(
+                child: ObsidianGlassPill(
+                  key: ValueKey('home_genre_chip_$filterId'),
+                  blurSigma: 0,
+                  color: const Color(0xCC111623),
+                  borderColor: const Color(0x22FFFFFF),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  onTap: () => onSelectGenre(filterId),
+                  child: Text(
+                    localizeGenreName(name, isPersian: isPersian),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFD6DEE9),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -486,7 +906,7 @@ class _NewEpisodesShelf extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 98,
+          height: 92,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: items.length,
@@ -497,13 +917,13 @@ class _NewEpisodesShelf extends StatelessWidget {
                 width: isCompact ? 220 : 250,
                 decoration: BoxDecoration(
                   color: DelfanColors.card,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: DelfanColors.accentAmber.withValues(alpha: 0.45),
                   ),
                 ),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   onTap: () => onOpenDetails(item.videoId),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -601,7 +1021,7 @@ class _NewEpisodesShelf extends StatelessWidget {
   }
 }
 
-class _ContinueWatchingShelf extends StatelessWidget {
+class _ContinueWatchingShelf extends StatefulWidget {
   const _ContinueWatchingShelf({
     required this.title,
     required this.entries,
@@ -617,151 +1037,94 @@ class _ContinueWatchingShelf extends StatelessWidget {
   final void Function(String mediaId) onRemove;
 
   @override
+  State<_ContinueWatchingShelf> createState() => _ContinueWatchingShelfState();
+}
+
+class _ContinueWatchingShelfState extends State<_ContinueWatchingShelf> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final target = (_scrollCtrl.offset + delta).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
+    _scrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isCompact = widget.isCompact;
+    final cardWidth = isCompact ? 216.0 : 282.0;
+    final cardHeight = isCompact ? 124.0 : 158.0;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: DelfanColors.textPrimary,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                widget.title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: DelfanColors.textPrimary,
+                ),
+              ),
+            ),
+            if (!isCompact && widget.entries.length > 3) ...[
+              _CarouselArrowButton(
+                tooltip: context.read<AppStateController>().strings.tr(
+                  'Previous',
+                  'قبلی',
+                ),
+                icon: Directionality.of(context) == TextDirection.rtl
+                    ? Icons.chevron_right_rounded
+                    : Icons.chevron_left_rounded,
+                onTap: () => _scrollBy(-(cardWidth + 14) * 2),
+              ),
+              const SizedBox(width: 6),
+              _CarouselArrowButton(
+                tooltip: context.read<AppStateController>().strings.tr(
+                  'Next',
+                  'بعدی',
+                ),
+                icon: Directionality.of(context) == TextDirection.rtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                onTap: () => _scrollBy((cardWidth + 14) * 2),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 112,
+          height: cardHeight,
           child: ListView.separated(
+            controller: _scrollCtrl,
             scrollDirection: Axis.horizontal,
-            itemCount: entries.length,
+            itemCount: widget.entries.length,
             separatorBuilder: (_, _) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
-              final entry = entries[index];
-              final pct = (entry.progressFraction * 100).round();
-              return Container(
-                width: isCompact ? 228 : 264,
-                decoration: BoxDecoration(
-                  color: DelfanColors.card,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: DelfanColors.glassBorder),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => onResume(entry),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (entry.posterUrl.trim().isNotEmpty)
-                        Opacity(
-                          opacity: 0.24,
-                          child: Image.network(
-                            entry.posterUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                          ),
-                        ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Color(0x6607090E),
-                              Color(0xDF07090E),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0x2EFFFFFF),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: const Color(0x45FFFFFF),
-                                    ),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    color: Colors.white,
-                                    size: 18,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    context
-                                        .read<AppStateController>()
-                                        .resolveDisplayTitle(
-                                          entry.mediaId,
-                                          entry.title,
-                                        ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  key: ValueKey(
-                                    'continue_watching_remove_${entry.mediaId}',
-                                  ),
-                                  tooltip: context
-                                      .read<AppStateController>()
-                                      .strings
-                                      .removeContinueWatching,
-                                  visualDensity: VisualDensity.compact,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 24,
-                                    minHeight: 24,
-                                  ),
-                                  iconSize: 16,
-                                  onPressed: () => onRemove(entry.mediaId),
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    color: DelfanColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              [
-                                if (entry.seasonTitle.isNotEmpty)
-                                  entry.seasonTitle,
-                                if (entry.qualityLabel.isNotEmpty)
-                                  entry.qualityLabel,
-                                '$pct%',
-                              ].join(' • '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: DelfanColors.textSecondary,
-                              ),
-                            ),
-                            const Spacer(),
-                            ObsidianProgressBar(value: entry.progressFraction),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+              final entry = widget.entries[index];
+              return _ContinueWatchingCard(
+                entry: entry,
+                width: cardWidth,
+                isCompact: isCompact,
+                onResume: () => widget.onResume(entry),
+                onRemove: () => widget.onRemove(entry.mediaId),
               );
             },
           ),
@@ -771,18 +1134,310 @@ class _ContinueWatchingShelf extends StatelessWidget {
   }
 }
 
+class _ContinueWatchingCard extends StatefulWidget {
+  const _ContinueWatchingCard({
+    required this.entry,
+    required this.width,
+    required this.isCompact,
+    required this.onResume,
+    required this.onRemove,
+  });
+
+  final WatchProgressEntry entry;
+  final double width;
+  final bool isCompact;
+  final VoidCallback onResume;
+  final VoidCallback onRemove;
+
+  @override
+  State<_ContinueWatchingCard> createState() => _ContinueWatchingCardState();
+}
+
+class _ContinueWatchingCardState extends State<_ContinueWatchingCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.read<AppStateController>();
+    final entry = widget.entry;
+    final pct = (entry.progressFraction * 100).round();
+    final remainingSecs = entry.durationSeconds - entry.positionSeconds;
+    final progressText = remainingSecs > 60
+        ? controller.strings.remainingTimeShort((remainingSecs / 60).ceil())
+        : '$pct%';
+    final pillText = [
+      if (entry.seasonTitle.isNotEmpty) entry.seasonTitle,
+      progressText,
+    ].join(' • ');
+    final displayTitle = controller.resolveDisplayTitle(
+      entry.mediaId,
+      entry.title,
+    );
+
+    return SizedBox(
+      width: widget.width,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          decoration: BoxDecoration(
+            color: DelfanColors.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _hovered
+                  ? const Color(0x47FFFFFF)
+                  : DelfanColors.glassBorder,
+            ),
+            boxShadow: _hovered
+                ? const [
+                    BoxShadow(
+                      color: Color(0x66000000),
+                      blurRadius: 20,
+                      offset: Offset(0, 8),
+                    ),
+                  ]
+                : const [
+                    BoxShadow(
+                      color: Color(0x3D000000),
+                      blurRadius: 12,
+                      offset: Offset(0, 5),
+                    ),
+                  ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Vivid widescreen artwork with gentle desktop hover zoom
+              if (entry.posterUrl.trim().isNotEmpty)
+                AnimatedScale(
+                  scale: _hovered ? 1.045 : 1.0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: Image.network(
+                    entry.posterUrl,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.2),
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              // Subtle cinema vignette so pill, play button & title pop
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.45, 1.0],
+                    colors: [
+                      Color(0x6607090E),
+                      Color(0x2E07090E),
+                      Color(0xDB07090E),
+                    ],
+                  ),
+                ),
+              ),
+              // Tap surface covering card
+              Positioned.fill(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(onTap: widget.onResume),
+                ),
+              ),
+              // Center frosted glass Play circle
+              Center(
+                child: IgnorePointer(
+                  child: AnimatedScale(
+                    scale: _hovered ? 1.08 : 1.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Container(
+                      width: widget.isCompact ? 38 : 46,
+                      height: widget.isCompact ? 38 : 46,
+                      decoration: BoxDecoration(
+                        color: const Color(0x660D111C),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: _hovered ? 0.72 : 0.48,
+                          ),
+                          width: 1.2,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x55000000),
+                            blurRadius: 14,
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: widget.isCompact ? 22 : 26,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Top-start dark frosted time/episode pill
+              PositionedDirectional(
+                top: 8,
+                start: 8,
+                end: 40,
+                child: Align(
+                  alignment: AlignmentDirectional.topStart,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xB807090E),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0x26FFFFFF)),
+                      ),
+                      child: Text(
+                        pillText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFE2E8F0),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Top-end dismiss button (explicit 26×26 target avoids Android 48dp collision)
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: Tooltip(
+                  message: controller.strings.removeContinueWatching,
+                  child: Material(
+                    color: const Color(0x9907090E),
+                    shape: const CircleBorder(
+                      side: BorderSide(color: Color(0x24FFFFFF)),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: ValueKey('continue_watching_remove_${entry.mediaId}'),
+                      customBorder: const CircleBorder(),
+                      onTap: widget.onRemove,
+                      child: const SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: Center(
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 14,
+                            color: Color(0xFFD6DEE9),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Bottom title flush above cyan-to-amber progress bar
+              PositionedDirectional(
+                start: 10,
+                end: 10,
+                bottom: 9,
+                child: IgnorePointer(
+                  child: Text(
+                    displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: DelfanColors.textPrimary,
+                      shadows: [
+                        Shadow(
+                          color: Color(0xB3000000),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // Flush full-width cyan-to-amber progress bar
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ObsidianProgressBar(
+                  value: entry.progressFraction,
+                  height: 3.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CarouselArrowButton extends StatelessWidget {
+  const _CarouselArrowButton({
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = Material(
+      color: const Color(0x18FFFFFF),
+      shape: const CircleBorder(
+        side: BorderSide(color: DelfanColors.glassBorder),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: Icon(
+            icon,
+            size: 18,
+            color: DelfanColors.textPrimary,
+          ),
+        ),
+      ),
+    );
+    if (tooltip != null && tooltip!.isNotEmpty) {
+      return Tooltip(message: tooltip!, child: btn);
+    }
+    return btn;
+  }
+}
+
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.title,
     required this.seeAllLabel,
     required this.seeAllKey,
     required this.onSeeAll,
+    this.onScrollPrev,
+    this.onScrollNext,
   });
 
   final String title;
   final String seeAllLabel;
   final String seeAllKey;
   final VoidCallback onSeeAll;
+  final VoidCallback? onScrollPrev;
+  final VoidCallback? onScrollNext;
 
   @override
   Widget build(BuildContext context) {
@@ -800,6 +1455,30 @@ class _SectionHeader extends StatelessWidget {
             ),
           ),
         ),
+        if (onScrollPrev != null && onScrollNext != null) ...[
+          const SizedBox(width: 8),
+          _CarouselArrowButton(
+            tooltip: context.read<AppStateController>().strings.tr(
+              'Previous',
+              'قبلی',
+            ),
+            icon: Directionality.of(context) == TextDirection.rtl
+                ? Icons.chevron_right_rounded
+                : Icons.chevron_left_rounded,
+            onTap: onScrollPrev!,
+          ),
+          const SizedBox(width: 6),
+          _CarouselArrowButton(
+            tooltip: context.read<AppStateController>().strings.tr(
+              'Next',
+              'بعدی',
+            ),
+            icon: Directionality.of(context) == TextDirection.rtl
+                ? Icons.chevron_left_rounded
+                : Icons.chevron_right_rounded,
+            onTap: onScrollNext!,
+          ),
+        ],
         const SizedBox(width: 8),
         TextButton(
           key: ValueKey(seeAllKey),
@@ -824,7 +1503,12 @@ class _SectionHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 2),
-              const Icon(Icons.chevron_right_rounded, size: 15),
+              Icon(
+                Directionality.of(context) == TextDirection.rtl
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
+                size: 15,
+              ),
             ],
           ),
         ),
@@ -833,7 +1517,7 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _MediaCarouselSection extends StatelessWidget {
+class _MediaCarouselSection extends StatefulWidget {
   const _MediaCarouselSection({
     required this.title,
     required this.items,
@@ -849,29 +1533,65 @@ class _MediaCarouselSection extends StatelessWidget {
   final VoidCallback onSeeAll;
 
   @override
+  State<_MediaCarouselSection> createState() => _MediaCarouselSectionState();
+}
+
+class _MediaCarouselSectionState extends State<_MediaCarouselSection> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollBy(double delta) {
+    if (!_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final target = (_scrollCtrl.offset + delta).clamp(
+      pos.minScrollExtent,
+      pos.maxScrollExtent,
+    );
+    _scrollCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final controller = context.watch<AppStateController>();
+    final cardWidth = widget.isCompact ? 132.0 : 168.0;
+    final cardHeight = widget.isCompact ? 196.0 : 248.0;
+    final showArrows = !widget.isCompact && widget.items.length > 4;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionHeader(
-          title: title,
+          title: widget.title,
           seeAllLabel: controller.strings.seeAll,
-          seeAllKey: seeAllKey,
-          onSeeAll: onSeeAll,
+          seeAllKey: widget.seeAllKey,
+          onSeeAll: widget.onSeeAll,
+          onScrollPrev:
+              showArrows ? () => _scrollBy(-(cardWidth + 14) * 3) : null,
+          onScrollNext:
+              showArrows ? () => _scrollBy((cardWidth + 14) * 3) : null,
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: isCompact ? 224 : 256,
+          height: cardHeight,
           child: ListView.separated(
+            controller: _scrollCtrl,
             scrollDirection: Axis.horizontal,
-            itemCount: items.length,
+            itemCount: widget.items.length,
             separatorBuilder: (_, _) => const SizedBox(width: 14),
             itemBuilder: (context, index) {
-              final item = items[index];
+              final item = widget.items[index];
               return MediaPosterCard(
                 item: item,
-                width: isCompact ? 136 : 168,
+                width: cardWidth,
                 isFavorite: controller.isFavorite(item.videoId),
                 isSaved: controller.isSaved(item.videoId),
                 isWatched: controller.isMediaWatched(item.videoId),

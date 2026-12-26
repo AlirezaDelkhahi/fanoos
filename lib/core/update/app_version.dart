@@ -1,6 +1,6 @@
 const String appVersionName = String.fromEnvironment(
   'FANOOS_APP_VERSION',
-  defaultValue: '1.2.0',
+  defaultValue: '1.2.1',
 );
 
 const String githubRepoSlug = 'AlirezaDelkhahi/fanoos';

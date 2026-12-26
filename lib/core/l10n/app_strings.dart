@@ -95,6 +95,16 @@ class AppStrings {
   String get statusCanceled => tr('Canceled', 'کنسل شده');
 
   String get viewDetails => tr('View Details', 'مشاهده جزئیات');
+  String get playLabel => tr('Play', 'پخش');
+  String get movieLabel => tr('Movie', 'فیلم');
+  String get seriesLabel => tr('Series', 'سریال');
+  String get exploreGenres => tr('Explore by Genre', 'مرور بر اساس ژانر');
+  String remainingTimeShort(int minutes) => minutes >= 60
+      ? tr(
+          '${minutes ~/ 60}h ${(minutes % 60).toString().padLeft(2, '0')}m left',
+          '${minutes ~/ 60} ساعت و ${minutes % 60} دقیقه مانده',
+        )
+      : tr('${minutes}m left', '$minutes دقیقه مانده');
   String get playBuiltin => tr('Play (Built-in)', 'پخش در برنامه');
   String get openInVlc => tr('Open in VLC', 'پخش در VLC');
   String get openInMpv => tr('Open in mpv', 'پخش در mpv');

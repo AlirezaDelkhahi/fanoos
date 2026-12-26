@@ -289,6 +289,10 @@ void main() {
           250,
           scrollable: verticalHomeList(),
         );
+        await Scrollable.ensureVisible(
+          tester.element(btn),
+          alignment: 0.35,
+        );
         await tester.pumpAndSettle();
         await tester.tap(btn);
         await tester.pumpAndSettle();

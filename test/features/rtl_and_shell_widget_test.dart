@@ -1,4 +1,5 @@
 import 'package:delfan_linux/app.dart';
+import 'package:delfan_linux/core/api/delfan_exceptions.dart';
 import 'package:delfan_linux/core/api/models/account_info.dart';
 import 'package:delfan_linux/core/api/models/filter_options.dart';
 import 'package:delfan_linux/core/api/models/media_details.dart';
@@ -6,8 +7,10 @@ import 'package:delfan_linux/core/api/models/media_item.dart';
 import 'package:delfan_linux/core/api/models/search_query.dart';
 import 'package:delfan_linux/core/api/models/vitrin_data.dart';
 import 'package:delfan_linux/core/l10n/app_strings.dart';
+import 'package:delfan_linux/core/storage/config_store_interface.dart';
 import 'package:delfan_linux/features/settings/settings_screen.dart';
 import 'package:delfan_linux/features/shell/app_state_controller.dart';
+import 'package:delfan_linux/features/shell/widgets/media_poster_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -288,4 +291,173 @@ void main() {
     expect(find.byKey(const ValueKey('mobile_bottom_nav')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Home hero hides promo homeMsg URLs, switches slides, and quick-plays', (
+    tester,
+  ) async {
+    final api = _HeroSpotlightStubApi();
+    final cfg = InMemoryConfigStore()
+      ..current = const DelfanConfig(androidId: 'id123456', uiLocale: 'en');
+    final controller = AppStateController(
+      api: api,
+      configStore: cfg,
+      historyStore: InMemoryHistoryStore(),
+      externalPlayer: StubExternalPlayer(),
+    );
+    await controller.initialize();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppStateController>.value(
+        value: controller,
+        child: const DelfanApp(enableNativePlayerEngine: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Server promo homeMsg must never appear in the hero banner.
+    expect(find.textContaining('zaya.io'), findsNothing);
+    expect(find.text('Spotlight One'), findsWidgets);
+
+    // Switching hero slide indicator updates the featured title.
+    await tester.tap(find.byKey(const ValueKey('hero_slide_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Spotlight Two'), findsWidgets);
+
+    // State preservation: opening Details and returning keeps slide index 1!
+    await tester.tap(find.byKey(const ValueKey('home_hero_details_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('details_back_btn')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('details_back_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Spotlight Two'), findsWidgets);
+
+    // Active error banner on Home pushes content down cleanly while preserving hero slide index 1!
+    await controller.openDetails('hero-error');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Banner check error'), findsOneWidget);
+    expect(find.text('Spotlight Two'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    controller.clearMessages();
+    await tester.pumpAndSettle();
+    expect(find.text('Spotlight Two'), findsWidgets);
+
+    // Primary Play pill triggers quickPlayFromHome for the active spotlight item.
+    await tester.tap(find.byKey(const ValueKey('home_hero_play_btn')));
+    await tester.pumpAndSettle();
+    expect(api.requestedDetails, contains('hero-2'));
+    expect(controller.activePlayback, isNotNull);
+  });
+
+  testWidgets('quickPlayFromHome handles VIP/disabled links and MediaPosterCard avoids Android 48dp collision', (
+    tester,
+  ) async {
+    final api = _HeroSpotlightStubApi();
+    final cfg = InMemoryConfigStore()
+      ..current = const DelfanConfig(androidId: 'id123456', uiLocale: 'en');
+    final controller = AppStateController(
+      api: api,
+      configStore: cfg,
+      historyStore: InMemoryHistoryStore(),
+      externalPlayer: StubExternalPlayer(),
+    );
+    await controller.initialize();
+    addTearDown(controller.dispose);
+
+    // Disabled link falls back to Details with message and does not start playback.
+    await controller.quickPlayFromHome('hero-disabled');
+    expect(controller.activeDetails?.videoId, 'hero-disabled');
+    expect(controller.activePlayback, isNull);
+    expect(controller.statusMessage, isNotNull);
+
+    // Empty videoId is ignored safely.
+    controller.clearMessages();
+    await controller.quickPlayFromHome('   ');
+    expect(controller.statusMessage, isNull);
+
+    // Compact 132px card on TargetPlatform.android keeps buttons inside 28x28 circles without overlap.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark().copyWith(platform: TargetPlatform.android),
+        home: Scaffold(
+          body: SizedBox(
+            width: 132,
+            height: 196,
+            child: MediaPosterCard(
+              item: const MediaItem(
+                videoId: 'm-android',
+                title: 'Long Cinema Title Here',
+                year: '2026',
+                imdb: '10.0',
+              ),
+              width: 132,
+              isFavorite: false,
+              isSaved: true,
+              onTap: () {},
+              onToggleFavorite: () {},
+              onToggleSaved: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final favSize = tester.getSize(find.byKey(const ValueKey('card_fav_m-android')));
+    final saveSize = tester.getSize(find.byKey(const ValueKey('card_save_m-android')));
+    expect(favSize.width, 28);
+    expect(favSize.height, 28);
+    expect(saveSize.width, 28);
+    expect(saveSize.height, 28);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _HeroSpotlightStubApi extends VitrinStubApi {
+  @override
+  Future<VideoDetails> getDetails(String videoId) async {
+    requestedDetails.add(videoId);
+    if (videoId == 'hero-error') {
+      throw const DelfanApiException('Banner check error');
+    }
+    if (videoId == 'hero-disabled') {
+      return VideoDetails(
+        videoId: videoId,
+        title: 'Disabled Film',
+        isMovie: true,
+        cdn: const CdnRewriteParts(),
+        movieLinks: const [
+          MediaLink(
+            id: 'ldis',
+            name: '1080p',
+            link: 'https://cdn.test/dis.mp4',
+            btnPlayOnline: 'FFF',
+          ),
+        ],
+      );
+    }
+    return super.getDetails(videoId);
+  }
+
+  @override
+  Future<VitrinData> getVitrin() async {
+    return const VitrinData(
+      homeMsg: 'https://zaya.io/delfan',
+      vige: [
+        MediaItem(
+          videoId: 'hero-1',
+          title: 'Spotlight One',
+          year: '2026',
+          imdb: '8.7',
+          isMovie: true,
+        ),
+        MediaItem(
+          videoId: 'hero-2',
+          title: 'Spotlight Two',
+          year: '2025',
+          imdb: '8.4',
+          isMovie: true,
+        ),
+      ],
+    );
+  }
 }

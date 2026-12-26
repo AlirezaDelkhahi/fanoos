@@ -110,6 +110,17 @@ void main() {
 
       // Initially Farsi.
       expect(find.text('انتقام جویان روز قیامت'), findsWidgets);
+      final homeScroll = find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('اکشن'),
+        200,
+        scrollable: homeScroll,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('اکشن'), findsWidgets);
 
       // Toggle UI locale to English -> reloads Vitrin with EN titles & localized genre chips.

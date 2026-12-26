@@ -249,15 +249,48 @@ class DetailsScreen extends StatelessWidget {
                 Positioned.fill(
                   child: RepaintBoundary(
                     child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                      imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                       child: Image.network(
                         details.thumbnailUrl,
                         fit: BoxFit.cover,
                         cacheWidth: 640,
-                        color: const Color(0x5CFFFFFF),
+                        color: const Color(0x9EFFFFFF),
                         colorBlendMode: BlendMode.modulate,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
+                    ),
+                  ),
+                ),
+              if (details.thumbnailUrl.trim().isNotEmpty && !isCompact)
+                PositionedDirectional(
+                  top: 0,
+                  bottom: 0,
+                  end: 0,
+                  width: 420,
+                  child: ShaderMask(
+                    shaderCallback: (rect) => LinearGradient(
+                      begin: AlignmentDirectional.centerStart.resolve(
+                        Directionality.of(context),
+                      ),
+                      end: AlignmentDirectional.centerEnd.resolve(
+                        Directionality.of(context),
+                      ),
+                      stops: const [0.0, 0.42, 1.0],
+                      colors: const [
+                        Color(0x00FFFFFF),
+                        Color(0x99FFFFFF),
+                        Color(0xFFFFFFFF),
+                      ],
+                    ).createShader(rect),
+                    blendMode: BlendMode.dstIn,
+                    child: Image.network(
+                      details.thumbnailUrl,
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, -0.22),
+                      cacheWidth: 800,
+                      color: const Color(0x8AFFFFFF),
+                      colorBlendMode: BlendMode.modulate,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   ),
                 ),
@@ -265,11 +298,26 @@ class DetailsScreen extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
+                      begin: AlignmentDirectional.centerStart,
+                      end: AlignmentDirectional.centerEnd,
+                      colors: [
+                        Color(0xE607090E),
+                        Color(0xB807090E),
+                        Color(0x4707090E),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        Color(0x9907090E),
-                        Color(0xE007090E),
+                        Color(0x4D07090E),
+                        Color(0xCC07090E),
                       ],
                     ),
                   ),
